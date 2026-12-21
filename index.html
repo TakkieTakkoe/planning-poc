@@ -20,6 +20,8 @@ button.turq{background:var(--turq);border-color:var(--turq);color:#0b2341;font-w
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--turq);outline-offset:1px}
 select,input{min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{min-height:0;width:18px;height:18px;padding:0;margin:0 6px 0 0;vertical-align:-3px;accent-color:var(--blue)}
+.form input[type=text],.form input[type=number],.form input[type=time],.form select{width:100%}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -110,6 +112,7 @@ dialog::backdrop{background:rgba(10,25,50,.55)}
 .bed.dbl{border-color:var(--red);color:var(--red)}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .form label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+.form label.chip{display:inline-flex;align-items:center;gap:2px;color:var(--ink);font-size:13.5px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--blue);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .mbar{display:flex;align-items:center;gap:8px}
 .mbar .meter{flex:1}
@@ -265,7 +268,7 @@ const afstand=(f,inl)=>{const a=xyVan(f),b=INLM[inl].xy;return Math.round(Math.h
 const kostU=f=>f.loon*f.factor;
 const weekMin=fid=>IDX.get(fid).reduce((s,j)=>s+j._w,0);
 function fin(j,f,extraWeek){ // opbrengst/kosten van één job
- const u=j._w/60,t=j._t,F=FUN[j.fun];const opb=F.tarief*u*(1+t),kost=kostU(f)*u*(1+t);
+ const u=j._w/60,t=j._t;const opb=tarJ(j)*u*(1+t),kost=kostU(f)*u*(1+t);
  let ow=0;if(extraWeek!==undefined){const g=S.settings.owGrens*60,voor=extraWeek,na=voor+j._w;ow=Math.max(0,na-Math.max(g,voor))/60*kostU(f)*S.settings.ow/100}
  return {opb,kost:kost+ow,marge:opb-kost-ow}};
 
@@ -304,11 +307,12 @@ const fouten=r=>r.filter(x=>x.n==='fout').length;
 
 /* ================= matching ================= */
 const certOk=(f,c,d)=>f.certs[c]&&f.certs[c]>=d;
+const tarJ=j=>j.tarief??FUN[j.fun].tarief,eisJ=j=>[...new Set([...FUN[j.fun].eisen,...(j.eisen||[])])],taalJ=j=>j.taal!==undefined?j.taal:FUN[j.fun].taal;
 function harde(j,f){
  const F=FUN[j.fun],a=f.avail[j.d];
  if(a==='ziek')return 'ziek gemeld';if(a==='verlof')return 'verlof';if(a==='nb')return 'niet beschikbaar';
- for(const c of F.eisen){if(!f.certs[c])return 'geen '+CERT[c];if(f.certs[c]<j.d)return CERT[c]+' verlopen'}
- if(F.taal&&!f.talen.includes(F.taal))return 'spreekt geen '+TAAL[F.taal];
+ for(const c of eisJ(j)){if(!f.certs[c])return 'geen '+CERT[c];if(f.certs[c]<j.d)return CERT[c]+' verlopen'}
+ const tl=taalJ(j);if(tl&&!f.talen.includes(tl))return 'spreekt geen '+TAAL[tl];
  return '';
 }
 function score(j,f,wm){
@@ -402,13 +406,13 @@ function simKlok(d){const R=mulberry(d.split('-').join('')*1+VER);let n=0;
 function bericht(j,f,taal){
  const lg=taal||f.taal,t=T[lg]||T.nl,x=INLM[j.inl],F=FUN[j.fun];
  const l=[fill(t.hi,{n:f.naam.split(' ')[0]}),'',fill(t.conf,{k:x.naam,f:F.naam}),fill(t.dat,{d:lang(j.d,LOC[lg]),b:j.b,e:j.e})];
- const m=hm(toMin(j.b)-15);l.push(fill(t.meld,{m,p:x.meld}),fill(t.adr,{a:x.naam+', '+x.plaats}));
+ const m=hm(toMin(j.b)-15);l.push(fill(t.meld,{m:j.meldT||m,p:j.meld||x.meld}),fill(t.adr,{a:x.naam+', '+x.plaats}));
  const r=(S.ritten[j.d]||[]).find(r=>r.inl===j.inl&&r.b===j.b&&(r.ch===f.id||r.pas.includes(f.id)));
  if(r){const h=(f.bed?huisVan(f):HU.get(r.h)).naam;l.push(r.ch===f.id?fill(t.drive,{kt:(S.bussen.find(b=>b.id===r.bus)?.kt)||'-',v:r.vertrek,h}):fill(t.pick,{v:r.vertrek,h,c:r.ch?FX.get(r.ch).naam:'-'}))}
  else if(!f.bed)l.push(t.own);
  if(f.bed){const h=huisVan(f),k=kamerVan(f);l.push(fill(t.sleep,{s:h.naam+', '+k.naam+', bed '+f.bed.split('-b')[1]}))}
  l.push(fill(t.mee,{i:['id',...F.pbm].map(k=>t[k]).join(', ')}));
- l.push('',t.instr,INSTR[j.inl][lg]||INSTR[j.inl].nl,'',t.bye);
+ l.push('',t.instr,j.instr?(lg==='nl'?j.instr:j.instr+'\n(NL – in de echte versie automatisch vertaald)'):(INSTR[j.inl][lg]||INSTR[j.inl].nl),'',t.bye);
  return l.join('\n');
 }
 
@@ -430,7 +434,7 @@ function signalen(){
  // plaatsingen
  const pl=ontbrekend();if(pl.length)out.push({type:'Plaatsingen',n:'let op',t:`${pl.length} plaatsingen ontbreken voor ingeplande flexkrachten`,vs:'Alles aanmaken in AFAS (gesimuleerd)',act:['plaatsall']});
  // certificaten verlopen bij ingeplande job
- for(const j of S.jobs){if(!j.fx)continue;const f=FX.get(j.fx);for(const c of FUN[j.fun].eisen)if(!certOk(f,c,j.d))out.push({type:'Certificaten',n:'fout',t:`${f.naam}: ${CERT[c]} ongeldig voor ${FUN[j.fun].naam} op ${kort(j.d)}`,j:j.id,vervang:1})}
+ for(const j of S.jobs){if(!j.fx)continue;const f=FX.get(j.fx);for(const c of eisJ(j))if(!certOk(f,c,j.d))out.push({type:'Certificaten',n:'fout',t:`${f.naam}: ${CERT[c]} ongeldig voor ${FUN[j.fun].naam} op ${kort(j.d)}`,j:j.id,vervang:1})}
  // uitklok ontbreekt
  const ontb=S.jobs.filter(j=>j.klok&&j.klok.in&&!j.klok.uit);if(ontb.length)out.push({type:'Uren',n:'let op',t:`${ontb.length} keer niet uitgeklokt`,vs:'Naar Uren',act:['tab','uren']});
  CACHE.sig=out;return out;
@@ -448,7 +452,7 @@ function financien(dagen){
  for(const x of INL)per[x.id]={jobs:0,plan:0,min:0,opb:0,loon:0,toes:0,ow:0,verg:0,pbm:0};
  const wk=new Map();
  for(const j of S.jobs){if(!dagen.includes(j.d))continue;const p=per[j.inl];p.jobs++;if(!j.fx)continue;const f=FX.get(j.fx),u=j._w/60,F=FUN[j.fun];
-  p.plan++;p.min+=j._w;p.opb+=F.tarief*u*(1+j._t);p.loon+=kostU(f)*u;p.toes+=kostU(f)*u*j._t;
+  p.plan++;p.min+=j._w;p.opb+=tarJ(j)*u*(1+j._t);p.loon+=kostU(f)*u;p.toes+=kostU(f)*u*j._t;
   if(!f.bed)p.verg+=afstand(f,j.inl)*2*st.km}
  // overwerk (hele week berekend, verdeeld naar rato van gekozen dagen)
  for(const f of S.flex){const a=IDX.get(f.id);if(!a.length)continue;const w=a.reduce((s,j)=>s+j._w,0)-st.owGrens*60;if(w<=0)continue;let rest=w;
@@ -511,7 +515,7 @@ V.planbord=()=>{
  <div class="bars">${per.map(([x,n,p])=>`<button class="bar" data-act="dag" data-d="${x}" aria-pressed="${x===d}"><div class="stack" style="height:${Math.round(40+70*n/max)}px"><div class="p" style="height:${n?p/n*100:0}%"></div><div class="o" style="height:${n?(n-p)/n*100:0}%"></div></div><b>${kort(x)}</b><span>${p}/${n}</span></button>`).join('')}</div>
  <div class="legend"><span><i style="background:var(--blue)"></i>Ingepland</span><span><i style="background:var(--turq)"></i>Open</span><span>Klik een dag om die te plannen</span></div>
  <h2>${lang(d,'nl')} · ${dl.length} jobs, ${dOpen} open</h2>
- <div class="tools"><button class="turq" data-act="auto" data-d="${d}" ${dOpen?'':'disabled'}>Automatisch inplannen: ${kort(d)}</button><button class="ghost" data-act="autoweek">Hele week</button><span class="note">Op marge, binnen ATW, certificaten, taal en beschikbaarheid, met eerlijke verdeling van uren.</span></div>
+ <div class="tools"><button class="turq" data-act="auto" data-d="${d}" ${dOpen?'':'disabled'}>Automatisch inplannen: ${kort(d)}</button><button class="ghost" data-act="autoweek">Hele week</button><button data-act="nieuw">+ Jobs aanmaken</button><span class="note">Op marge, binnen ATW, certificaten, taal en beschikbaarheid, met eerlijke verdeling van uren.</span></div>
  <div class="tools"><select data-act="filt" data-k="inl" aria-label="Inlener">${optsInl(f.inl)}</select>
  <select data-act="filt" data-k="fun" aria-label="Functie"><option value="">Alle functies</option>${Object.entries(FUN).sort((a,b)=>a[1].naam.localeCompare(b[1].naam,'nl')).map(([k,v])=>`<option value="${k}" ${f.fun===k?'selected':''}>${v.naam}</option>`).join('')}</select>
  <select data-act="filt" data-k="st" aria-label="Status"><option value="">Alle statussen</option>${[['aan','Open met aanmelding'],['open','Open'],['plan','Ingepland']].map(([k,v])=>`<option value="${k}" ${f.st===k?'selected':''}>${v}</option>`).join('')}</select>
@@ -519,7 +523,7 @@ V.planbord=()=>{
  <div class="scroll"><table class="stack"><thead><tr><th>Tijd</th><th>Inlener</th><th>Functie</th><th>Eisen</th><th>Flexkracht</th><th class="num">Marge</th><th></th></tr></thead><tbody>
  ${shown.map(j=>{const F=FUN[j.fun],fx=j.fx&&FX.get(j.fx);let fm='';if(fx){const fi=fin(j,fx);fm=`${eur2(fi.marge)}<div class="note">${pct(fi.marge/fi.opb)}</div>`}
   const r=fx?atw(fx.id).filter(x=>x.j===j.id):[];const afw=fx&&fx.avail[j.d]!=='b';
-  return `<tr><td>${j.b}–${j.e}</td><td>${esc(INLM[j.inl].naam)}</td><td>${F.naam}</td><td><div class="chips">${F.eisen.map(c=>`<span class="chip">${CERT[c]}</span>`).join('')}${F.taal?`<span class="chip">${TAAL[F.taal]}</span>`:''}</div></td>
+  return `<tr><td>${j.b}–${j.e}</td><td>${esc(INLM[j.inl].naam)}</td><td>${F.naam}</td><td><div class="chips">${eisJ(j).map(c=>`<span class="chip">${CERT[c]}</span>`).join('')}${taalJ(j)?`<span class="chip">${TAAL[taalJ(j)]}</span>`:''}</div></td>
   <td>${fx?`<b>${esc(fx.naam)}</b>${j.ovr?' <span class="chip warn">ATW overschreven</span>':''}${fouten(r)?' <span class="chip err">ATW</span>':''}${afw?` <span class="chip err">${fx.avail[j.d]==='ziek'?'ziek':'afwezig'}</span>`:''}`:`<span class="chip ${j.aan.length?'warn':''}">${j.aan.length?j.aan.length+' aanmelding'+(j.aan.length>1?'en':''):'open'}</span>`}</td>
   <td class="num">${fm}</td><td><div class="chips"><button class="small ${j.fx?'ghost':''}" data-act="kand" data-j="${j.id}">${j.fx?'Wisselen':'Kandidaten'}</button>${j.fx?`<button class="small ghost" data-act="uit" data-j="${j.id}">Uitplannen</button>`:''}</div></td></tr>`}).join('')||'<tr><td colspan="7">Geen jobs met deze filters.</td></tr>'}
  </tbody></table></div>${pager('pb',lijst.length,size)}
@@ -643,7 +647,7 @@ V.app=()=>{const A=S.app;const f=FX.get(A.fx)||[...S.flex].sort(byNaam)[0];A.fx=
 const dlg=document.getElementById('dlg');
 function dialog(titel,html){dlg.innerHTML=`<div class="dh"><div class="row" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><h3>${titel}</h3><button class="small" data-act="sluit" style="background:transparent;border-color:rgba(255,255,255,.5)">Sluiten</button></div></div><div class="db">${html}</div>`;if(!dlg.open)dlg.showModal()}
 function kandDialog(jid){const j=JB.get(jid),F=FUN[j.fun],{res,uit}=kandidaten(j,8),cur=j.fx&&FX.get(j.fx);
- dialog(`${F.naam} · ${esc(INLM[j.inl].naam)}`,`<p style="margin-top:0">${lang(j.d,'nl')}, ${j.b}–${j.e}, ${j.p} min pauze · tarief ${eur2(F.tarief)} per uur${j._t?` · toeslag ${pct(j._t)}`:''}<br>Eisen: ${[...F.eisen.map(c=>CERT[c]),F.taal?TAAL[F.taal]:''].filter(Boolean).join(', ')||'geen'}${cur?`<br>Nu ingepland: <b>${esc(cur.naam)}</b>`:''}</p>
+ dialog(`${F.naam} · ${esc(INLM[j.inl].naam)}`,`<p style="margin-top:0">${lang(j.d,'nl')}, ${j.b}–${j.e}, ${j.p} min pauze · tarief ${eur2(tarJ(j))} per uur${j._t?` · toeslag ${pct(j._t)}`:''}<br>Eisen: ${[...eisJ(j).map(c=>CERT[c]),taalJ(j)?TAAL[taalJ(j)]:''].filter(Boolean).join(', ')||'geen'}${j.nieuw?' · <span class="chip ok">handmatig aangemaakt</span>':''}${cur?`<br>Nu ingepland: <b>${esc(cur.naam)}</b>`:''}</p>
  <h3>Beste kandidaten</h3><p class="note" style="margin-top:-6px">Matchscore = marge 35% · urenbalans 25% · afstand 20% · aanmelding 10% · bekend bij inlener 10%. Alleen wie door de harde regels komt staat in de lijst.</p>
  ${res.map((c,i)=>`<div class="cand"><div><b>${i+1}. ${esc(c.f.naam)}</b> <span class="note">${c.f.talen.map(x=>TAAL[x]).join(', ')}</span>${j.aan.includes(c.f.id)?' <span class="chip warn">aangemeld</span>':''}${c.atw.length?` <span class="chip warn" title="${esc(c.atw.map(x=>x.t).join(' · '))}">ATW: let op</span>`:''}
  <div class="mbar" style="margin-top:6px"><div class="meter t" style="height:10px"><i style="width:${c.sc.tot}%"></i></div><b>${c.sc.tot}%</b></div>
@@ -652,9 +656,52 @@ function kandDialog(jid){const j=JB.get(jid),F=FUN[j.fun],{res,uit}=kandidaten(j
  <h3 style="margin-top:16px">Afgevallen</h3><div class="chips">${Object.entries(uit).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="chip">${esc(k)}: ${n}</span>`).join('')}</div>
  ${j.aan.length?`<h3 style="margin-top:16px">Aanmeldingen</h3>${j.aan.map(id=>{const f=FX.get(id),h=harde(j,f),r=h?[]:atw(id,{extra:j});return `<div class="cand"><div><b>${esc(f.naam)}</b><div class="note">${h?'<span class="err">'+esc(h)+'</span>':fouten(r)?'<span class="err">'+esc(r.filter(x=>x.n==='fout').map(x=>x.t).join(' · '))+'</span>':'Voldoet aan alle regels'}</div></div><div>${!h&&!fouten(r)?`<button class="small" data-act="plan" data-j="${j.id}" data-f="${id}">Inplannen</button>`:''}</div></div>`}).join('')}`:''}`)}
 
+/* ================= jobs aanmaken ================= */
+function nieuwDialog(){const n=S.nj||{inl:'DC',fun:'orderpicker',d:[S.dag],b:'07:00',e:'15:30',p:30,aantal:5,tarief:'',eisen:[],taal:'std',meld:'',meldT:'',instr:'',auto:true};S.nj=n;const F=FUN[n.fun];
+ const sel=(id,opts,v)=>`<select id="${id}" data-act="nj" data-k="${id.slice(3)}">${opts.map(([k,l])=>`<option value="${k}" ${String(v)===String(k)?'selected':''}>${l}</option>`).join('')}</select>`;
+ dialog('Jobs aanmaken',`<form id="njform" class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+ <label>Inlener${sel('nj-inl',[...INL].sort(byNaam).map(x=>[x.id,esc(x.naam)]),n.inl)}</label>
+ <label>Functie${sel('nj-fun',Object.entries(FUN).sort((a,b)=>a[1].naam.localeCompare(b[1].naam,'nl')).map(([k,v])=>[k,v.naam]),n.fun)}</label>
+ <fieldset style="grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:8px 10px"><legend class="note">Dagen</legend><div class="chips">${DAGEN.map(d=>`<label class="chip" style="cursor:pointer;padding:6px 10px"><input type="checkbox" data-act="njdag" value="${d}" ${n.d.includes(d)?'checked':''}> ${kort(d)}</label>`).join('')}</div></fieldset>
+ <label>Begintijd<input id="nj-b" type="time" value="${n.b}" data-act="nj" data-k="b"></label>
+ <label>Eindtijd<input id="nj-e" type="time" value="${n.e}" data-act="nj" data-k="e"></label>
+ <label>Pauze (min)<input id="nj-p" type="number" min="0" step="5" value="${n.p}" data-act="nj" data-k="p"></label>
+ <label>Aantal plekken per dag<input id="nj-aantal" type="number" min="1" max="200" value="${n.aantal}" data-act="nj" data-k="aantal"></label>
+ <label>Tarief per uur (€)<input id="nj-tarief" type="number" step="0.05" placeholder="${String(F.tarief).replace('.',',')} (standaard)" value="${n.tarief}" data-act="nj" data-k="tarief"></label>
+ <label>Taaleis${sel('nj-taal',[['std','Standaard voor functie'+(F.taal?' ('+TAAL[F.taal]+')':' (geen)')],['','Geen taaleis'],...Object.entries(TAAL).sort((a,b)=>a[1].localeCompare(b[1],'nl'))],n.taal)}</label>
+ <fieldset style="grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:8px 10px"><legend class="note">Certificaten (standaard voor functie staat aan)</legend><div class="chips">${Object.entries(CERT).sort((a,b)=>a[1].localeCompare(b[1],'nl')).map(([k,v])=>{const std=F.eisen.includes(k);return `<label class="chip" style="cursor:pointer;padding:6px 10px"><input type="checkbox" data-act="njcert" value="${k}" ${std||n.eisen.includes(k)?'checked':''} ${std?'disabled':''}> ${v}</label>`}).join('')}</div></fieldset>
+ <label>Melden om<input id="nj-meldT" type="time" value="${n.meldT}" data-act="nj" data-k="meldT"><span class="note">leeg = 15 min voor begin</span></label>
+ <label>Meldpunt<input id="nj-meld" type="text" placeholder="${esc(INLM[n.inl].meld)}" value="${esc(n.meld)}" data-act="nj" data-k="meld"></label>
+ <label style="grid-column:1/-1">Werkinstructie (Nederlands)<textarea id="nj-instr" rows="3" data-act="nj" data-k="instr" placeholder="${esc(INSTR[n.inl].nl)}" style="min-height:70px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit">${esc(n.instr)}</textarea><span class="note">Leeg = standaardinstructie van de inlener (al vertaald). Nieuwe tekst wordt in de echte versie automatisch vertaald.</span></label>
+ <label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="nj-auto" data-act="njauto" ${n.auto?'checked':''}> Direct automatisch inplannen</label>
+ </form><div style="position:sticky;bottom:-16px;background:var(--bg);padding:12px 0 16px;margin-top:10px;border-top:1px solid var(--line)"><div id="njprev" class="panel" style="margin:0 0 10px;padding:12px;font-size:14.5px">${njPreview()}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="ghost" data-act="sluit">Annuleren</button><button class="turq" data-act="njmaak">Jobs aanmaken</button></div></div>`)}
+function njDummy(d){const n=S.nj,di=DAGEN.indexOf(d);const j={id:'tmp',d,inl:n.inl,fun:n.fun,b:n.b,e:n.e,p:+n.p||0,fx:'',aan:[],eisen:n.eisen,taal:n.taal==='std'?undefined:n.taal,tarief:n.tarief?+n.tarief:undefined};
+ j._s=di*1440+toMin(j.b);let e=di*1440+toMin(j.e);if(e<=j._s)e+=1440;j._e=e;j._w=(e-j._s)-j.p;j._t=toeslag(j._s,j._e);return j}
+function njPreview(){const n=S.nj;if(!n.d.length)return '<span class="warn">Kies minstens één dag.</span>';
+ const j=njDummy(n.d[0]);if(j._w<=0)return '<span class="err">Eindtijd ligt voor de begintijd.</span>';
+ const ok=S.flex.filter(f=>!harde(j,f)),vrij=ok.filter(f=>!fouten(atw(f.id,{extra:j})));
+ const u=j._w/60,opb=tarJ(j)*u*(1+j._t),gem=vrij.length?vrij.reduce((s,f)=>s+kostU(f),0)/vrij.length*u*(1+j._t):0,tot=n.d.length*(+n.aantal||0);
+ const atwW=[];if(j._w>720)atwW.push('meer dan 12 uur werk in één job');if(j._w>600&&j.p<45)atwW.push('bij meer dan 10 uur werk is 45 min pauze nodig');else if(j._w>330&&j.p<30)atwW.push('bij meer dan 5,5 uur werk is 30 min pauze nodig');
+ return `<b>${tot} jobs</b> (${n.d.length} ${n.d.length===1?'dag':'dagen'} × ${n.aantal}) · ${uu(j._w)} werk per job${j._t?` · toeslag ${pct(j._t)}`:''}<br>
+ Opbrengst per job ${eur2(opb)} · verwachte marge per job ${vrij.length?eur2(opb-gem)+' ('+pct((opb-gem)/opb)+')':'–'}<br>
+ Op ${kort(n.d[0])} voldoen <b>${ok.length}</b> flexkrachten aan de eisen, van wie <b class="${vrij.length<(+n.aantal||0)?'warn':'ok'}">${vrij.length}</b> nog vrij zijn${vrij.length<(+n.aantal||0)?' — niet alle plekken zullen gevuld worden':''}.
+ ${atwW.length?`<div class="err" style="margin-top:6px">Let op: ${atwW.join('; ')}.</div>`:''}`}
+function njMaak(){const n=S.nj;if(!n.d.length||!(+n.aantal>0)){toast('Kies minstens één dag en één plek');return}
+ let max=S.jobs.reduce((m,j)=>Math.max(m,+j.id.slice(1)||0),0);const nieuw=[];
+ for(const d of n.d)for(let i=0;i<+n.aantal;i++){const j={id:'j'+(++max),d,inl:n.inl,fun:n.fun,b:n.b,e:n.e,p:+n.p||0,fx:'',aan:[],nieuw:1};
+  if(n.eisen.length)j.eisen=[...n.eisen];if(n.taal!=='std')j.taal=n.taal;if(n.tarief)j.tarief=+n.tarief;if(n.meld)j.meld=n.meld;if(n.meldT)j.meldT=n.meldT;if(n.instr.trim())j.instr=n.instr.trim();S.jobs.push(j);nieuw.push(j)}
+ prep();let txt=`${nieuw.length} jobs aangemaakt (${FUN[n.fun].naam}, ${INLM[n.inl].naam})`;
+ if(n.auto){const r=autoplanSel(nieuw);txt+=`, ${r.n} direct ingepland`+(r.geen?`, ${r.geen} zonder kandidaat`:'')}
+ logIt(txt);toast(txt);S.dag=n.d[0];S.filt={inl:n.inl,st:'',fun:n.fun,q:''};S.page.pb=1;dlg.close();save();render()}
+function autoplanSel(lijst){const wm=new Map(S.flex.map(f=>[f.id,weekMin(f.id)]));let n=0,geen=0;
+ for(const j of [...lijst].sort((a,b)=>a._s-b._s)){const c=[];for(const f of S.flex){if(harde(j,f))continue;c.push([f,score(j,f,wm.get(f.id)).tot])}c.sort((a,b)=>b[1]-a[1]);let g=null;for(const [f] of c)if(!fouten(atw(f.id,{extra:j}))){g=f;break}
+  if(g){j.fx=g.id;const a=IDX.get(g.id);a.push(j);a.sort((x,y)=>x._s-y._s);wm.set(g.id,wm.get(g.id)+j._w);n++}else geen++}
+ VER++;CACHE={};return {n,geen}}
+
 /* ================= acties ================= */
 function planIn(jid,fid,stil){const j=JB.get(jid);const oud=j.fx;j.fx=fid;j.aan=j.aan.filter(x=>x!==fid);j.ovr=0;if(j.klok&&oud!==fid)delete j.klok;changed();if(!stil){logIt(`${FX.get(fid).naam} ingepland: ${kort(j.d)} ${j.b} ${FUN[j.fun].naam}`);toast(`${FX.get(fid).naam} ingepland`)}}
 const A={
+ nieuw(){nieuwDialog()},njmaak(){njMaak()},
  dag(e){S.dag=e.d;S.page.pb=1;render()},
  auto(e){const t0=performance.now();const r=autoplan([e.d]);logIt(`Automatisch ingepland ${kort(e.d)}: ${r.n} jobs${r.geen?`, ${r.geen} zonder geschikte kandidaat`:''}`);toast(`${r.n} jobs ingepland in ${Math.round(performance.now()-t0)} ms${r.geen?`, ${r.geen} zonder kandidaat`:''}`);save();render()},
  autoweek(){const t0=performance.now();const r=autoplan(DAGEN);logIt(`Automatisch ingepland hele week: ${r.n} jobs${r.geen?`, ${r.geen} zonder geschikte kandidaat`:''}`);toast(`${r.n} jobs ingepland in ${(performance.now()-t0)/1000|0} s${r.geen?`, ${r.geen} zonder kandidaat`:''}`);save();render()},
@@ -698,6 +745,10 @@ function losOp(a){const [t,...x]=a;
  if(t==='tab'){S.tab=x[0]}
 }
 const C={
+ nj(e,v){const n=S.nj;n[e.k]=v;if(e.k==='fun'){n.eisen=[];n.taal='std';n.tarief=''}if(e.k==='inl'||e.k==='fun'){nieuwDialog();return}const pv=document.getElementById('njprev');if(pv)pv.innerHTML=njPreview()},
+ njdag(e,v,el){const n=S.nj;n.d=[...document.querySelectorAll('[data-act=njdag]:checked')].map(x=>x.value);document.getElementById('njprev').innerHTML=njPreview()},
+ njcert(e,v,el){const n=S.nj;n.eisen=[...document.querySelectorAll('[data-act=njcert]:checked:not(:disabled)')].map(x=>x.value);document.getElementById('njprev').innerHTML=njPreview()},
+ njauto(e,v,el){S.nj.auto=el.checked},
  filt(e,v){S.filt[e.k]=v;S.page.pb=1;render()},
  set(e,v){S.settings[e.k]=+v||0;for(const j of S.jobs)j._t=toeslag(j._s,j._e);CACHE={};render()},
  mc(e,v){S.mc=v;S.page.mw=1;render()},mt(e,v){S.mt=v;S.page.mw=1;render()},
@@ -709,10 +760,10 @@ const C={
  avail(e,v){const f=FX.get(S.app.fx);f.avail[e.d]=v;logIt(`${f.naam}: ${kort(e.d)} ${T.nl[v].toLowerCase()} doorgegeven via de app`);CACHE={};render();if(v!=='b'&&IDX.get(f.id).some(j=>j.d===e.d))toast('Ingepland op die dag: signaal staat bij de planner')}
 };
 let qT;
-document.addEventListener('input',ev=>{const el=ev.target;if(el.dataset.act==='filtq'||el.dataset.act==='mq'){clearTimeout(qT);qT=setTimeout(()=>{if(el.dataset.act==='filtq'){S.filt.q=el.value;S.page.pb=1}else{S.mq=el.value;S.page.mw=1}const id=el.id,pos=el.selectionStart;render();const n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250)}});
+document.addEventListener('input',ev=>{const el=ev.target;if(el.dataset.act==='nj'&&el.tagName!=='SELECT'){S.nj[el.dataset.k]=el.value;const pv=document.getElementById('njprev');if(pv&&el.dataset.k!=='instr'&&el.dataset.k!=='meld')pv.innerHTML=njPreview();return}if(el.dataset.act==='filtq'||el.dataset.act==='mq'){clearTimeout(qT);qT=setTimeout(()=>{if(el.dataset.act==='filtq'){S.filt.q=el.value;S.page.pb=1}else{S.mq=el.value;S.page.mw=1}const id=el.id,pos=el.selectionStart;render();const n=document.getElementById(id);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(e){}}},250)}});
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-tab]');if(t&&!t.dataset.act){S.tab=t.dataset.tab;if(dlg.open)dlg.close();render();try{scrollTo(0,0)}catch(e){}return}
  const a=ev.target.closest('button[data-act]');if(a&&A[a.dataset.act]){ev.preventDefault();A[a.dataset.act](a.dataset)}});
-document.addEventListener('change',ev=>{const el=ev.target;if(el.dataset.act&&C[el.dataset.act])C[el.dataset.act](el.dataset,el.value)});
+document.addEventListener('change',ev=>{const el=ev.target;if(el.dataset.act&&C[el.dataset.act])C[el.dataset.act](el.dataset,el.value,el)});
 document.getElementById('reset').onclick=()=>dialog('Voorbeelddata opnieuw opbouwen?','<p>Alles wat je in deze browser hebt veranderd gaat verloren. De planning start weer met maandag en dinsdag automatisch ingepland.</p><button data-act="reset2">Opnieuw opbouwen</button>');
 A.reset2=()=>{dlg.close();opbouw();save();render();toast('Voorbeelddata opnieuw opgebouwd')};
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.some(x=>x[0]===h)&&h!==S.tab){S.tab=h;render()}});
